@@ -1,0 +1,15 @@
+# Auto-configures the ClickHouse data source when Grafana starts.
+apiVersion: 1
+datasources:
+  - name: ClickHouse
+    uid: clickhouse
+    type: grafana-clickhouse-datasource
+    isDefault: true
+    jsonData:
+      host: clickhouse
+      port: 8123
+      protocol: http
+      username: modpipe
+      defaultDatabase: moderation
+    secureJsonData:
+      password: modpipe

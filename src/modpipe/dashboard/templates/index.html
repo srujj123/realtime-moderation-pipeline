@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moderation Dashboard</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface-1: #ffffff; --text-primary: #191919; --text-secondary: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+    --series-1: #257de0; --series-2: #f47230;
+    --critical: #dc3c3d; --good-text: #006c10;
+  }
+  @media (prefers-color-scheme: dark) {
+    .viz-root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+      --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+      --series-1: #338ced; --series-2: #e76624;
+      --good-text: #53c556;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .viz-root { background: var(--page); color: var(--text-primary); min-height: 100vh; padding: 24px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 15px; margin: 0 0 12px; }
+  .muted { color: var(--text-secondary); }
+  .filters { display: flex; gap: 6px; }
+  .filters button, .actions button, .linkbtn {
+    font: inherit; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
+    padding: 4px 10px; border-radius: 6px; cursor: pointer;
+  }
+  .filters button[aria-pressed="true"] { border-color: var(--text-primary); font-weight: 600; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 16px 0; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .tile .label { color: var(--text-secondary); font-size: 12px; }
+  .tile .value { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 4px; }
+  .tile .sub { color: var(--text-secondary); font-size: 12px; }
+  .grid2 { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; }
+  @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+  .chart-head { display: flex; justify-content: space-between; align-items: baseline; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  svg text { fill: var(--text-secondary); font-size: 11px; }
+  .chart-wrap { position: relative; }
+  .tooltip {
+    position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 8px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.12);
+    white-space: nowrap; display: none; z-index: 2;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  th { color: var(--text-secondary); font-weight: 500; }
+  th.num { text-align: right; }
+  td.num { font-variant-numeric: tabular-nums; text-align: right; }
+  .tag { display: inline-block; padding: 0 6px; border: 1px solid var(--border); border-radius: 10px; font-size: 11px; margin: 1px; }
+  .actions { white-space: nowrap; }
+  .actions button.remove { color: var(--critical); }
+  .table-view { display: none; margin-top: 8px; }
+  .table-view.open { display: block; }
+  .err { color: var(--critical); }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <header>
+    <div>
+      <h1>Moderation Dashboard</h1>
+      <div class="muted" id="updated">Loading…</div>
+    </div>
+    <div class="filters" role="group" aria-label="Time range">
+      <button data-min="5">5m</button>
+      <button data-min="15" aria-pressed="true">15m</button>
+      <button data-min="60">1h</button>
+      <button data-min="1440">24h</button>
+    </div>
+  </header>
+
+  <section class="tiles" id="tiles"></section>
+
+  <section class="grid2">
+    <div class="card">
+      <div class="chart-head">
+        <h2>Flagged posts per minute</h2>
+        <button class="linkbtn" data-toggle="trend-table">Table view</button>
+      </div>
+      <div class="legend" id="trend-legend"></div>
+      <div class="chart-wrap" id="trend"></div>
+      <div class="table-view" id="trend-table"></div>
+    </div>
+    <div class="card">
+      <div class="chart-head">
+        <h2>Flags by policy category</h2>
+        <button class="linkbtn" data-toggle="cat-table">Table view</button>
+      </div>
+      <div class="chart-wrap" id="cats"></div>
+      <div class="table-view" id="cat-table"></div>
+    </div>
+  </section>
+
+  <section class="card" style="margin-top:12px">
+    <div class="chart-head">
+      <h2>Human review queue</h2>
+      <span class="muted" id="queue-count"></span>
+    </div>
+    <table>
+      <thead><tr><th>Post</th><th>User</th><th>Signals</th><th class="num">Score</th><th class="num">ML</th><th></th></tr></thead>
+      <tbody id="queue"></tbody>
+    </table>
+  </section>
+</div>
+
+<script>
+const SERIES = [
+  { key: "review", label: "Sent to review", short: "Review", color: "var(--series-1)" },
+  { key: "block",  label: "Auto-blocked", short: "Blocked", color: "var(--series-2)" },
+];
+let windowMin = 15;
+const fmt = new Intl.NumberFormat();
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const timeFmt = d => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+document.querySelectorAll(".filters button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".filters button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  windowMin = +b.dataset.min; refresh();
+});
+document.querySelectorAll("[data-toggle]").forEach(b => b.onclick = () =>
+  document.getElementById(b.dataset.toggle).classList.toggle("open"));
+
+function tiles(s) {
+  const t = s.totals, posts = t.posts || 0;
+  const pct = v => posts ? (100 * v / posts).toFixed(1) + "%" : "–";
+  const agree = s.review_agreement.reviewed ? (100 * s.review_agreement.upheld / s.review_agreement.reviewed).toFixed(0) + "%" : "–";
+  const lag = s.kafka.lag == null ? "–" : fmt.format(s.kafka.lag);
+  const items = [
+    ["Posts moderated", fmt.format(posts), `last ${windowMin} min`],
+    ["Auto-blocked", fmt.format(t.blocked), pct(t.blocked) + " of posts"],
+    ["Sent to review", fmt.format(t.review), pct(t.review) + " of posts"],
+    ["Review queue", fmt.format(s.pending_review), "awaiting a moderator"],
+    ["Kafka consumer lag", lag, s.kafka.partitions ? `${s.kafka.partitions} partitions` : (s.kafka.error ? "unavailable" : "")],
+    ["p95 end-to-end", t.p95_e2e_ms ? fmt.format(Math.round(t.p95_e2e_ms)) + " ms" : "–", "post created → decision stored"],
+    ["Moderator agreement", agree, `${s.review_agreement.reviewed} reviews upheld`],
+  ];
+  document.getElementById("tiles").innerHTML = items.map(([l, v, sub]) =>
+    `<div class="card tile"><div class="label">${l}</div><div class="value">${v}</div><div class="sub">${sub}</div></div>`).join("");
+}
+
+function trend(perMinute) {
+  const el = document.getElementById("trend");
+  const W = el.clientWidth || 600, H = 220;
+  const minutes = [...new Set(perMinute.map(r => r.minute))].sort();
+  const byKey = Object.fromEntries(SERIES.map(s => [s.key, Object.fromEntries(perMinute.filter(r => r.action === s.key).map(r => [r.minute, r.posts]))]));
+  document.getElementById("trend-legend").innerHTML = SERIES.map(s => `<span><span class="swatch" style="background:${s.color}"></span>${s.label}</span>`).join("");
+  if (!minutes.length) { el.innerHTML = `<p class="muted">No flagged posts in this window yet.</p>`; return; }
+  const maxY = Math.max(1, ...perMinute.map(r => r.posts));
+  const step = Math.pow(10, Math.floor(Math.log10(maxY))); const top = Math.ceil(maxY / step) * step;
+  // Left margin sized to the widest y-axis label so large numbers are never clipped.
+  const m = { t: 10, r: 90, b: 24, l: 14 + 7 * fmt.format(top).length };
+  const x = i => m.l + (minutes.length === 1 ? 0 : i * (W - m.l - m.r) / (minutes.length - 1));
+  const y = v => H - m.b - v * (H - m.t - m.b) / top;
+  const ticks = [0, top / 2, top];
+  let svg = `<svg width="${W}" height="${H}" role="img" aria-label="Flagged posts per minute">`;
+  ticks.forEach(v => svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${fmt.format(v)}</text>`);
+  svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--axis)"/>`;
+  [0, Math.floor((minutes.length - 1) / 2), minutes.length - 1].filter((v, i, a) => a.indexOf(v) === i).forEach(i =>
+    svg += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${timeFmt(new Date(minutes[i] + "Z"))}</text>`);
+  SERIES.forEach(s => {
+    const pts = minutes.map((mn, i) => `${x(i)},${y(byKey[s.key][mn] || 0)}`).join(" ");
+    const last = byKey[s.key][minutes[minutes.length - 1]] || 0;
+    svg += `<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    svg += `<circle cx="${x(minutes.length - 1)}" cy="${y(last)}" r="4" fill="${s.color}" stroke="var(--surface-1)" stroke-width="2"/>`;
+  });
+  // Direct end labels, nudged apart only when they would overlap.
+  const ends = SERIES.map(s => ({ s, v: byKey[s.key][minutes[minutes.length - 1]] || 0 })).map(e => ({ ...e, ty: y(e.v) + 4 }));
+  if (Math.abs(ends[0].ty - ends[1].ty) < 14) { const mid = (ends[0].ty + ends[1].ty) / 2; const up = ends[0].v >= ends[1].v ? 0 : 1; ends[up].ty = mid - 7; ends[1 - up].ty = mid + 7; }
+  // Keep both labels above the x-axis so they never collide with the time ticks.
+  const overflow = Math.max(...ends.map(e => e.ty)) - (H - m.b - 2);
+  if (overflow > 0) ends.forEach(e => e.ty -= overflow);
+  ends.forEach(e => svg += `<text x="${x(minutes.length - 1) + 8}" y="${e.ty}" style="fill:var(--text-primary)">${e.s.short} ${fmt.format(e.v)}</text>`);
+  svg += `<line id="xhair" y1="${m.t}" y2="${H - m.b}" stroke="var(--axis)" visibility="hidden"/>`;
+  svg += `<rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent" id="hit"/></svg>`;
+  el.innerHTML = svg + `<div class="tooltip" id="tt"></div>`;
+  const hit = el.querySelector("#hit"), tt = el.querySelector("#tt"), xh = el.querySelector("#xhair");
+  hit.onmousemove = ev => {
+    const r = hit.getBoundingClientRect();
+    const i = Math.max(0, Math.min(minutes.length - 1, Math.round((ev.clientX - r.left) / (r.width || 1) * (minutes.length - 1))));
+    xh.setAttribute("x1", x(i)); xh.setAttribute("x2", x(i)); xh.setAttribute("visibility", "visible");
+    tt.innerHTML = `<b>${timeFmt(new Date(minutes[i] + "Z"))}</b><br>` + SERIES.map(s =>
+      `<span class="swatch" style="background:${s.color}"></span>${s.label}: ${fmt.format(byKey[s.key][minutes[i]] || 0)}`).join("<br>");
+    tt.style.display = "block"; tt.style.left = Math.min(x(i) + 12, W - 170) + "px"; tt.style.top = m.t + "px";
+  };
+  hit.onmouseleave = () => { tt.style.display = "none"; xh.setAttribute("visibility", "hidden"); };
+  document.getElementById("trend-table").innerHTML = `<table><thead><tr><th>Minute</th>${SERIES.map(s => `<th class="num">${s.label}</th>`).join("")}</tr></thead><tbody>` +
+    minutes.map(mn => `<tr><td>${timeFmt(new Date(mn + "Z"))}</td>${SERIES.map(s => `<td class="num">${fmt.format(byKey[s.key][mn] || 0)}</td>`).join("")}</tr>`).join("") + "</tbody></table>";
+}
+
+function cats(rows) {
+  const el = document.getElementById("cats");
+  if (!rows.length) { el.innerHTML = `<p class="muted">No flags yet.</p>`; document.getElementById("cat-table").innerHTML = ""; return; }
+  const W = el.clientWidth || 300, rowH = 26, labelW = 150, H = rows.length * rowH;
+  const max = Math.max(...rows.map(r => r.posts));
+  const bw = v => Math.max(2, v / max * (W - labelW - 50));
+  let svg = `<svg width="${W}" height="${H}" role="img" aria-label="Flags by policy category">`;
+  rows.forEach((r, i) => {
+    const yy = i * rowH;
+    svg += `<g class="bar" data-i="${i}"><rect x="0" y="${yy}" width="${W}" height="${rowH}" fill="transparent"/>`;
+    svg += `<text x="${labelW - 8}" y="${yy + 17}" text-anchor="end" style="fill:var(--text-primary)">${esc(r.category.replace(/_/g, " "))}</text>`;
+    svg += `<rect x="${labelW}" y="${yy + 6}" width="${bw(r.posts)}" height="${rowH - 12}" rx="4" fill="var(--series-1)"/>`;
+    svg += `<text x="${labelW + bw(r.posts) + 6}" y="${yy + 17}">${fmt.format(r.posts)}</text></g>`;
+  });
+  el.innerHTML = svg + "</svg>";
+  document.getElementById("cat-table").innerHTML = `<table><thead><tr><th>Category</th><th class="num">Flagged posts</th></tr></thead><tbody>` +
+    rows.map(r => `<tr><td>${esc(r.category)}</td><td class="num">${fmt.format(r.posts)}</td></tr>`).join("") + "</tbody></table>";
+}
+
+async function loadQueue() {
+  const q = await (await fetch("/api/queue?limit=25")).json();
+  document.getElementById("queue-count").textContent = q.length ? `showing top ${q.length} by score` : "";
+  document.getElementById("queue").innerHTML = q.length ? q.map(r => `
+    <tr>
+      <td>${esc(r.text)}</td><td>${esc(r.user_id)}</td>
+      <td>${r.categories.map(c => `<span class="tag">${esc(c)}</span>`).join("")}</td>
+      <td class="num">${r.score.toFixed(2)}</td><td class="num">${r.ml_score.toFixed(2)}</td>
+      <td class="actions">
+        <button class="remove" data-id="${esc(r.event_id)}" data-o="remove">Remove</button>
+        <button data-id="${esc(r.event_id)}" data-o="restore">Restore</button>
+      </td>
+    </tr>`).join("") : `<tr><td colspan="6" class="muted">Queue is empty.</td></tr>`;
+  document.querySelectorAll("#queue button").forEach(b => b.onclick = async () => {
+    b.closest("tr").style.opacity = .4;
+    await fetch(`/api/review/${encodeURIComponent(b.dataset.id)}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ outcome: b.dataset.o }) });
+    refresh();
+  });
+}
+
+async function refresh() {
+  try {
+    const s = await (await fetch(`/api/summary?minutes=${windowMin}`)).json();
+    tiles(s); trend(s.per_minute); cats(s.by_category); await loadQueue();
+    document.getElementById("updated").textContent = "Updated " + new Date().toLocaleTimeString() + " · refreshes every 5s";
+  } catch (e) {
+    document.getElementById("updated").innerHTML = `<span class="err">Could not reach the API: ${esc(e.message)}</span>`;
+  }
+}
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>

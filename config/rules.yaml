@@ -1,0 +1,66 @@
+# Moderation policy. The worker loads this file at startup.
+# Each rule produces a severity in [0, 1]. The final score for a post is
+# max(rule severities, ML toxicity probability), and the thresholds below
+# turn that score into an action.
+
+thresholds:
+  block: 0.90    # score >= block  -> removed automatically
+  review: 0.60   # score >= review -> human moderation queue
+
+rules:
+  - id: slur_blocklist
+    type: keyword
+    category: hate_speech
+    severity: 0.95
+    # Placeholder tokens. A real deployment would load a curated,
+    # access-controlled list maintained by policy experts.
+    terms: ["slur1", "slur2", "slur3"]
+
+  - id: violent_threat
+    type: regex
+    category: violence
+    severity: 0.92
+    patterns:
+      - "\\bi(?:'m| am)? (?:going to|gonna|will) (?:hurt|kill|find) you\\b"
+      - "\\byou(?:'d| had)? better watch your back\\b"
+
+  - id: scam_keywords
+    type: keyword
+    category: scam
+    severity: 0.70
+    terms: ["free crypto", "double your money", "guaranteed returns", "dm me for giveaway", "wire transfer"]
+
+  - id: personal_info
+    type: regex
+    category: privacy
+    severity: 0.75
+    patterns:
+      - "\\b\\d{3}-\\d{2}-\\d{4}\\b"            # US SSN shape
+      - "\\b(?:\\d[ -]?){13,16}\\b"             # card-number shape
+
+  - id: link_spam
+    type: link_spam
+    category: spam
+    severity: 0.65
+    max_links: 2
+
+  - id: new_account_link
+    type: new_account_link
+    category: spam
+    severity: 0.62
+    max_account_age_days: 2
+
+  - id: user_rate_limit
+    type: rate_limit
+    category: spam
+    severity: 0.80
+    max_posts: 8
+    window_seconds: 60
+
+  - id: coordinated_copy_paste
+    type: duplicate
+    category: coordinated_inauthentic
+    severity: 0.85
+    min_distinct_users: 20     # at least this many different accounts...
+    min_traffic_share: 0.005   # ...and the text is >= 0.5% of all posts in the window
+    window_seconds: 300

@@ -1,0 +1,134 @@
+{
+  "title": "Content moderation pipeline",
+  "uid": "modpipe",
+  "schemaVersion": 39,
+  "refresh": "10s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Posts moderated / min",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 16,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "rawSql": "SELECT minute AS time,\n  sumIf(posts, action = 'allow') AS allow,\n  sumIf(posts, action = 'review') AS review,\n  sumIf(posts, action = 'block') AS block\nFROM moderation.decisions_per_minute\nWHERE minute >= $__fromTime AND minute <= $__toTime\nGROUP BY time ORDER BY time",
+          "queryType": "table"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "p95 end-to-end latency (ms)",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 16,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "rawSql": "SELECT quantile(0.95)(dateDiff('millisecond', created_at, decided_at)) AS p95_ms\nFROM moderation.decisions WHERE decided_at >= now() - INTERVAL 5 MINUTE",
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "Flags by category",
+      "type": "barchart",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "rawSql": "SELECT arrayJoin(categories) AS category, count() AS posts\nFROM moderation.decisions\nWHERE decided_at >= $__fromTime AND decided_at <= $__toTime AND action != 'allow'\nGROUP BY category ORDER BY posts DESC",
+          "queryType": "table"
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "showValue": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "title": "Top flagged users",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "rawSql": "SELECT user_id, count() AS flagged, groupUniqArrayArray(categories) AS categories\nFROM moderation.decisions\nWHERE decided_at >= $__fromTime AND decided_at <= $__toTime AND action != 'allow'\nGROUP BY user_id ORDER BY flagged DESC LIMIT 20",
+          "queryType": "table"
+        }
+      ]
+    }
+  ]
+}
